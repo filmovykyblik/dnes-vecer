@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Dnes večer</title>
-<meta name="theme-color" content="#0E0F1A">
+<meta name="theme-color" content="#131314">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -13,8 +13,8 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <div id="app">
@@ -29,8 +29,8 @@
     </section>
 
     <section id="v-tonight" class="view page">
-      <h1>Dnes večer</h1>
-      <p class="sub" id="tonight-sub">Filmy, které chcete vidět všichni.</p>
+      <header><h1>Dnes večer</h1>
+      <p class="sub" id="tonight-sub">Filmy, které chcete vidět všichni.</p></header>
       <div class="chips" id="time-chips">
         <button data-t="0" class="chip on">Neřešíme čas</button>
         <button data-t="100" class="chip">Do 100 min</button>
@@ -43,13 +43,16 @@
     </section>
 
     <section id="v-list" class="view page">
-      <h1>Můj list</h1>
-      <p class="sub">Všechno se srdíčkem.</p>
+      <header><h1>Můj list</h1>
+      <p class="sub">Všechno se srdíčkem.</p></header>
       <div id="mylist" class="list"></div>
     </section>
 
     <section id="v-people" class="view page">
-      <h1>Lidi a nastavení</h1>
+      <header><h1>Lidi a nastavení</h1>
+      <p class="sub">S kým vybíráš a co ti máme ukazovat.</p></header>
+      <a id="demo-on" class="promo" href="./?ukazka"><b>Ukázka nového vzhledu</b><span>Vlastní videa přes celou obrazovku</span></a>
+      <a id="demo-off" class="promo" href="./" hidden><b>Zpět do naší appky</b><span>Teď se díváš na předváděcí verzi</span></a>
       <div class="card">
         <h2>Váš pár nebo skupina</h2>
         <div id="members" class="members"></div>
@@ -71,7 +74,7 @@
           <button class="btn small">Uložit</button>
         </form>
       </div>
-      <div class="card">
+      <div class="card nodemo">
         <h2>Co ukazovat</h2>
         <div class="chips" id="kinds">
           <button data-k="all" class="chip">Filmy i seriály</button>
@@ -134,6 +137,6 @@
   <div id="err" class="overlay" hidden><div class="ob"><div class="logo">Ještě chvilku</div><p id="err-msg"></p></div></div>
 </div>
 <script src="https://www.youtube.com/iframe_api"></script>
-<script type="module" src="app.js?v=6"></script>
+<script type="module" src="app.js?v=7"></script>
 </body>
 </html>

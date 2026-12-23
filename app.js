@@ -1,13 +1,14 @@
 import { TMDB_KEY, FIREBASE } from './config.js';
 
-const DEMO = new URLSearchParams(location.search).has('demo');
+// ?ukazka = předváděcí režim: vlastní videa přes celou obrazovku, nic se neukládá do databáze
+const DEMO = new URLSearchParams(location.search).has('ukazka');
 const IMG = 'https://image.tmdb.org/t/p/';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const rid = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('');
 const ls = {
-  get(k, d) { try { const v = localStorage.getItem('dv_' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('dv_' + k, JSON.stringify(v)); } catch {} }
+  get(k, d) { try { const v = localStorage.getItem((DEMO ? 'dvu_' : 'dv_') + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem((DEMO ? 'dvu_' : 'dv_') + k, JSON.stringify(v)); } catch {} }
 };
 
 const ICON = {
@@ -49,26 +50,23 @@ let muted = true;
 let store;
 
 const shownSet = new Set(shown);
-function markShown(key) {
+let markShown = key => {
   if (shownSet.has(key)) return;
   shownSet.add(key); shown.push(key);
   if (shown.length > 3000) shown = shown.slice(-3000);
   ls.set('shown', shown);
-}
+};
 
 // ---------- úložiště (Firebase nebo ukázkový režim) ----------
 async function makeStore() {
   if (DEMO) {
-    let pairDoc = { members: {} }; const vs = {}; const subsP = [], subsV = [];
+    const pairDoc = { members: { bara: 'Bára' } }, vs = {}, subsP = [], subsV = [];
+    CLIPS.filter(c => c.bara).forEach(c => { vs['bara_' + c.key] = { uid: 'bara', key: c.key, vote: 'like', item: c }; });
     const emitP = () => subsP.forEach(f => f(structuredClone(pairDoc)));
     const emitV = () => subsV.forEach(f => f(structuredClone(vs)));
     return {
-      async join(code, uid, name) { pairDoc.members[uid] = name; pairDoc.members['demo-jan'] = 'Jan'; emitP(); },
-      async vote(code, id, data) {
-        vs[id] = { ...(vs[id] || {}), ...data }; emitV();
-        if (data.vote === 'like' && !id.startsWith('demo-jan') && Math.random() < .6)
-          setTimeout(() => { vs['demo-jan_' + data.key] = { uid: 'demo-jan', key: data.key, vote: 'like', item: data.item }; emitV(); }, 1200);
-      },
+      async join(code, uid, name) { pairDoc.members[uid] = name; emitP(); },
+      async vote(code, id, data) { vs[id] = { ...(vs[id] || {}), ...data }; emitV(); },
       onPair(code, cb) { subsP.push(cb); emitP(); },
       onVotes(code, cb) { subsV.push(cb); emitV(); }
     };
@@ -153,28 +151,15 @@ async function detail(type, id) {
     backdrop: d.backdrop_path || '',
     poster: d.poster_path || '',
     yt: v.key, alts: v.alts || [], up: !!v.up, vl: v.iso_639_1 || '',
+    va: d.vote_count >= 10 ? Math.round(d.vote_average * 10) : 0,
     provs: provNames(pr)
   };
 }
 
-const DEMO_ITEMS = [
-  ['Poslední léto', 'drama', 112, 'Tři kamarádi se po letech vrací na chatu u jezera, kde se jednou něco pokazilo.'],
-  ['Noční linka', 'thriller', 98, 'Řidička nočního autobusu zjistí, že jeden z cestujících ví víc, než by měl.'],
-  ['Svatba naruby', 'komedie', 104, 'Dvě rodiny, jedna svatba a úplně všechno, co se může pokazit.'],
-  ['Hory mlčí', 'krimi', 124, 'Vyšetřovatelka se vrací do rodné vesnice kvůli zmizení, které nikdo nechce řešit.'],
-  ['Kuchařka', 'seriál, komedie', 30, 'Mladá kuchařka zdědí bistro, které nikdo nechce, a personál, který nikoho neposlouchá.'],
-  ['Na hraně', 'akční', 117, 'Bývalý horolezec musí zachránit výpravu, která ho kdysi nechala na hoře samotného.']
-];
-let demoN = 0;
+let CLIPS = [];
 
 async function fetchBatch(emit) {
-  if (DEMO) {
-    DEMO_ITEMS.map(([title, g, runtime, overview]) => ({
-      key: 'movie_' + (++demoN), type: 'movie', id: demoN, title, year: '2025', runtime, seasons: 0,
-      genres: g.split(', '), gids: [], overview, backdrop: '', poster: '', yt: '', up: true, provs: ['Netflix']
-    })).forEach(emit);
-    return;
-  }
+  if (DEMO) { CLIPS.filter(c => genre === 'all' || c.g.includes(genre)).forEach(emit); return; }
   const G = GENRES.find(x => x[0] === genre) || GENRES[0];
   const canTv = G[3] !== null;
   const type = !canTv || kind === 'movie' ? 'movie' : kind === 'tv' ? 'tv' : (Math.random() < (fmt === 'v' ? .9 : .75) ? 'movie' : 'tv');
@@ -288,24 +273,35 @@ function metaLine(it) {
   return p.join(' · ');
 }
 
+const rating = it => it.va ? `<b class="rate ${it.va >= 70 ? 'hi' : it.va >= 50 ? 'mid' : 'lo'}">${it.va}<small>%</small></b>` : '';
+
 function addSlide(it, atIndex) {
-  if (!it || inFeed.has(it.key)) return;
+  if (!it || (inFeed.has(it.key) && !it.src)) return;
   inFeed.add(it.key);
   const el = document.createElement('article');
-  el.className = 'slide';
+  el.className = 'slide ' + (it.src ? 'full' : 'strip');
   const bd = it.backdrop ? `${IMG}w780${esc(it.backdrop)}` : '';
-  el.innerHTML = `${bd ? `<img class="bg" alt="" src="${bd}">` : ''}
-    <div class="vid${it.up ? '' : ' wide'}"><button class="tap" aria-label="Pozastavit nebo pustit ukázku"></button><div class="bar"><i></i></div></div>
-    <div class="info" role="button" tabindex="0" aria-label="Zobrazit popis">
-      <h2>${esc(it.title)}</h2>
-      <div class="hint" hidden></div>
-      <div class="meta">${esc(metaLine(it))}</div>
-      <div class="tags">${(it.provs || []).map(p => `<span class="p">${esc(p)}</span>`).join('')}<span>Popis</span></div>
-    </div>
-    <div class="rail">
-      <button class="like" aria-pressed="false">${ICON.heart}<span>Chci</span></button>
+  const rail = `<div class="rail">
+      <button class="like" aria-pressed="false">${ICON.heart}<span>Chci vidět</span></button>
       <button class="seen">${ICON.eye}<span>Znám</span></button>
       <button class="nope">${ICON.x}<span>Nebaví</span></button>
+    </div>`;
+  const vidBox = `<div class="vid${it.up || it.src ? '' : ' wide'}"><button class="tap" aria-label="Pozastavit nebo pustit ukázku"></button><div class="bar"><i></i></div></div>`;
+  el.innerHTML = it.src
+    ? `${vidBox}<div class="shade"></div>
+    <div class="info" role="button" tabindex="0" aria-label="Zobrazit popis">
+      <div class="hint" hidden></div>
+      <h2>${esc(it.title)}</h2>
+      <p class="hook">${esc(it.hook)}</p>
+      <div class="meta">${esc(metaLine(it))}</div>
+    </div>
+    <button class="add"><span>Přidat do listu</span></button>${rail}`
+    : `${vidBox}
+    <div class="foot">
+      <div class="row1"><div class="info" role="button" tabindex="0" aria-label="Zobrazit popis">
+        <h2>${rating(it)}<span>${esc(it.title)}</span></h2>
+        <div class="hint" hidden></div><div class="meta">${esc(metaLine(it))}</div></div>${rail}</div>
+      <div class="tags">${(it.provs || []).map(p => `<span>${esc(p)}</span>`).join('')}</div>
     </div>`;
   const s = { el, it };
   const ref = atIndex != null ? slides[atIndex] : null;
@@ -322,13 +318,14 @@ function paintSlide(s) {
   const lb = s.el.querySelector('.like');
   lb.classList.toggle('on', liked);
   lb.setAttribute('aria-pressed', liked);
+  if (liked) s.el.classList.remove('done');
   const e = likeMap()[s.it.key];
   const others = e ? [...e.likes].filter(u => u !== me.id) : [];
   const h = s.el.querySelector('.hint');
   if (others.length && !liked) {
     const names = others.map(nameOf);
     const rest = memberIds().length - 1 - others.length;
-    h.innerHTML = `<b>${esc(names[0][0] || '?')}</b><span>${esc(names.join(', '))} ${others.length > 1 ? 'chtějí' : 'chce'} vidět.${rest === 0 ? ' Stačí ty a je to shoda.' : ''}</span>`;
+    h.innerHTML = `<b>${esc(names[0][0] || '?')}</b><span>${esc(names.join(', '))} ${others.length > 1 ? 'chtějí' : 'chce'} vidět.${rest === 0 ? ' Chybíš ty.' : ''}</span>`;
     h.hidden = false;
   } else if (others.length && liked && e.likes.size === memberIds().length) {
     h.innerHTML = '<b>✓</b><span>Shoda. Najdeš v Dnes večer.</span>';
@@ -339,6 +336,7 @@ function paintSlide(s) {
 
 // filmy, které chce vidět partner a já jsem je ještě neviděl, jdou dopředu
 function queuePartnerPicks() {
+  if (DEMO) return;
   const m = likeMap();
   const picks = Object.values(m).filter(e => e.item && !e.watched && !e.likes.has(me.id) && !myVote(e.item.key) && !inFeed.has(e.item.key) && e.likes.size);
   if (!picks.length) return;
@@ -399,10 +397,27 @@ const activeIndex = () => Math.max(0, slides.findIndex(s => s === active?.s));
 const pool = [0, 1, 2].map(n => {
   const box = document.createElement('div');
   box.className = 'stage'; box.hidden = true;
-  box.innerHTML = `<div id="yt${n}"></div><div class="cover"></div>`;
+  box.innerHTML = DEMO ? '<video playsinline muted preload="auto"></video><div class="cover"></div>' : `<div id="yt${n}"></div>`;
   feed.appendChild(box);
-  return { n, box, cover: box.querySelector('.cover'), player: null, ready: false, s: null, t0: 0, cc: 0, primed: false };
+  const p = { n, box, cover: box.querySelector('.cover'), player: null, ready: false, s: null, t0: 0, cc: 0, primed: false };
+  if (DEMO) own(p);
+  return p;
 });
+// vlastní přehrávač se stejným ovládáním, jako má ten z YouTube
+function own(p) {
+  const v = p.box.querySelector('video');
+  p.video = v; p.ready = true;
+  const play = () => v.play().catch(() => {});
+  p.player = {
+    loadVideoById({ src }) { v.src = src; v.load(); play(); },
+    playVideo: play, pauseVideo: () => v.pause(), mute: () => { v.muted = true; }, unMute: () => { v.muted = false; }, setVolume() {},
+    seekTo: t => { v.currentTime = t; }, getDuration: () => v.duration || 0, getCurrentTime: () => v.currentTime,
+    getPlayerState: () => v.ended ? 0 : v.paused ? 2 : v.readyState < 3 ? 3 : 1
+  };
+  v.addEventListener('playing', () => changed(p, 1));
+  v.addEventListener('ended', () => changed(p, 0));
+  v.addEventListener('error', () => { if (v.src) broken(p); });
+}
 const of = s => pool.find(p => p.s === s);
 const cur = () => (active ? of(active.s) : null);
 const pstate = p => { try { return p?.ready ? p.player.getPlayerState() : -1; } catch { return -1; } };
@@ -425,10 +440,10 @@ function free(p) {
 async function load(p, s) {
   const it = s.it;
   Object.assign(p, { s, primed: false, t0: 0, cc: 0 });
-  p.cover.style.backgroundImage = it.up ? `url(https://i.ytimg.com/vi/${it.yt}/oardefault.jpg)` : it.backdrop ? `url(${IMG}w780${it.backdrop})` : '';
-  p.cover.classList.remove('off');
+  if (p.cover) { p.cover.style.backgroundImage = `url(${it.pic})`; p.cover.classList.remove('off'); }
   p.box.hidden = false;
   place(p);
+  if (it.src) { p.player.mute(); p.player.loadVideoById({ src: it.src }); return; }
   const from = it.up ? 0 : 2;
   if (p.ready) { p.player.mute(); p.player.loadVideoById({ videoId: it.yt, startSeconds: from }); return; }
   if (p.player || p.making) return;
@@ -457,10 +472,14 @@ function changed(p, st) {
     if (p.s !== active?.s) { p.player.pauseVideo(); p.primed = true; return; }
     if (current !== 'feed' || !$('#sheet').hidden) { p.player.pauseVideo(); return; }
     active.played ||= Date.now();
-    p.cover.classList.add('off');
+    p.cover?.classList.add('off');
     setNudge(false);
   }
-  if (st === 0 && p.s === active?.s && active.played && !p.s.el.querySelector('.end')) ended(active);
+  // po dohrání začne znovu a připomene srdíčko
+  if (st === 0 && p.s === active?.s && active.played) {
+    if (myVote(p.s.it.key) !== 'like') p.s.el.classList.add('done');
+    p.player.seekTo(0); p.player.playVideo();
+  }
 }
 
 function broken(p) {
@@ -485,7 +504,7 @@ function activate(s) {
   active = { s, full: false, played: 0, since: Date.now(), tries: 0 };
   markShown(s.it.key);
   if (slides.length - slides.indexOf(s) < 7) more();
-  if (!s.it.yt) return;
+  if (!s.it.yt && !s.it.src) return;
   let p = of(s);
   if (!p) {
     const i = slides.indexOf(s), near = [slides[i + 1], slides[i + 2]];
@@ -500,7 +519,7 @@ function activate(s) {
 function deactivate() {
   if (!active) return;
   const el = active.s.el;
-  el.querySelector('.end')?.remove();
+  el.classList.remove('done');
   el.querySelector('.bar i').style.width = '0';
   const p = cur();
   if (p?.ready) safe(() => { p.player.pauseVideo(); p.player.mute(); });
@@ -509,7 +528,7 @@ function deactivate() {
 }
 
 function preload() {
-  const i = activeIndex(), want = [slides[i + 1], slides[i + 2]].filter(s => s?.it.yt);
+  const i = activeIndex(), want = [slides[i + 1], slides[i + 2]].filter(s => s?.it.yt || s?.it.src);
   for (const s of want) {
     if (of(s)) continue;
     const p = pool.find(x => !x.s) || pool.find(x => x.s !== active.s && !want.includes(x.s));
@@ -527,15 +546,17 @@ function setMuted(m) {
   $('#snd-x').setAttribute('d', m ? 'M22 9l-6 6M16 9l6 6' : 'M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13');
   const p = cur();
   if (p?.ready) safe(() => { if (m) p.player.mute(); else { p.player.unMute(); p.player.setVolume(100); } });
+  // iPhone povoluje zvuk každému videu zvlášť, tak při ťuknutí odemkneme i ta připravená
+  if (DEMO && !m) pool.forEach(x => { if (x !== p && x.video.src) safe(() => { x.video.muted = false; x.video.play().catch(() => {}); x.video.pause(); }); });
 }
 
 setInterval(() => {
   pool.forEach(captions);
   const a = active, p = cur();
-  if (!a || current !== 'feed' || document.hidden || !a.s.it.yt || !$('#sheet').hidden) return;
+  if (!a || current !== 'feed' || document.hidden || !$('#sheet').hidden) return;
   if (!p?.ready) return;
   const st = pstate(p);
-  if (!a.paused && !a.ended && st !== 1 && st !== 0) {
+  if (!a.paused && st !== 1 && st !== 0) {
     const wait = Date.now() - Math.max(a.since, a.stuck || 0);
     if (st !== 3 && wait > 900 && a.tries === 0) { a.tries = 1; if (!muted) setMuted(true); p.player.mute(); p.player.playVideo(); }
     else if (wait > 5000 && a.tries === 1) { a.tries = 2; setNudge(true); }
@@ -556,7 +577,7 @@ setInterval(() => {
 
 // České titulky: u českých ukázek vypnout, u cizích zapnout českou stopu nebo překlad
 function captions(p) {
-  if (!p.s || !p.ready || !p.t0) return;
+  if (DEMO || !p.s || !p.ready || !p.t0) return;
   const it = p.s.it;
   if (p.cc >= 5 || Date.now() - p.t0 < [400, 1000, 1800, 3000, 5000][p.cc]) return;
   p.cc++;
@@ -581,22 +602,9 @@ function captions(p) {
 }
 
 // první dotyk kdekoli pomůže telefonu video rozjet, návrat do appky taky
-const resume = () => { const p = cur(); if (p?.ready && active.s.it.yt && current === 'feed' && !active.paused && !active.ended && $('#sheet').hidden && pstate(p) !== 1) p.player.playVideo(); };
+const resume = () => { const p = cur(); if (p?.ready && current === 'feed' && !active.paused && $('#sheet').hidden && pstate(p) !== 1) p.player.playVideo(); };
 document.addEventListener('touchend', resume, { passive: true });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(resume, 200); });
-
-function ended(a) {
-  a.ended = true;
-  const s = a.s, liked = myVote(s.it.key) === 'like';
-  const box = document.createElement('div');
-  box.className = 'end';
-  box.innerHTML = `<div class="k">Ukázka dohrála</div><h3>${esc(s.it.title)}</h3>
-    <div class="meta">${esc(metaLine(s.it))}</div>
-    <button class="btn e-like">${liked ? 'Už máš v listu' : 'Chci vidět'}</button>
-    <button class="btn ghost e-again">Pustit znovu</button>
-    <button class="btn ghost e-next">Další ukázka</button>`;
-  s.el.appendChild(box);
-}
 
 function next(s) {
   const n = slides[slides.indexOf(s) + 1];
@@ -610,18 +618,14 @@ feed.addEventListener('click', e => {
   if (!s) return;
   const b = e.target.closest('button, .info');
   if (!b) return;
-  if (b.classList.contains('like') || b.classList.contains('e-like')) {
-    const liked = myVote(s.it.key) === 'like';
-    if (b.classList.contains('e-like') && liked) return next(s);
-    vote(s.it, liked ? 'nope' : 'like');
-    if (b.classList.contains('e-like')) next(s);
+  if (b.classList.contains('like') || b.classList.contains('add')) {
+    vote(s.it, myVote(s.it.key) === 'like' ? 'nope' : 'like');
   } else if (b.classList.contains('seen')) { vote(s.it, 'seen'); next(s); }
   else if (b.classList.contains('nope')) { vote(s.it, 'nope'); next(s); }
-  else if (b.classList.contains('e-next')) next(s);
-  else if (b.classList.contains('e-again')) { el.querySelector('.end')?.remove(); active.ended = false; const p = cur(); if (p?.ready) { p.player.seekTo(0); p.player.playVideo(); } }
   else if (b.classList.contains('tap')) {
     const p = of(s);
     if (active?.s !== s || !p?.ready) return;
+    if (muted && pstate(p) === 1) { setMuted(false); return; }
     if (pstate(p) === 1) { active.paused = true; p.player.pauseVideo(); }
     else { active.paused = false; p.player.playVideo(); }
   } else if (b.classList.contains('info')) showInfo(s.it);
@@ -631,22 +635,22 @@ $('#sound').addEventListener('click', () => { setMuted(!muted); if (active) { ac
 
 // ---------- vysouvací panel ----------
 function openSheet(id) {
-  $('#sheet').hidden = false;
+  $('#sheet').hidden = false; $('#v-feed').classList.add('covered');
   $('#sh-genre').hidden = id !== 'genre'; $('#sh-info').hidden = id !== 'info';
   const p = cur(); if (p?.ready) p.player.pauseVideo();
 }
-function closeSheet() { $('#sheet').hidden = true; resume(); }
+function closeSheet() { $('#sheet').hidden = true; $('#v-feed').classList.remove('covered'); resume(); }
 $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet' || e.target.closest('.sh-x')) closeSheet(); });
 $('#genre-btn').addEventListener('click', () => openSheet('genre'));
 function showInfo(it) {
-  $('#sh-info').innerHTML = `<h2>${esc(it.title)}</h2><p class="sub">${esc(metaLine(it))}</p><p>${esc(it.overview || 'Popis chybí.')}</p>
-    <p class="sub">${esc((it.provs || []).join(', '))}</p>`;
+  $('#sh-info').innerHTML = `<h2>${esc(it.title)}</h2><p class="sub">${rating(it)} ${esc(metaLine(it))}</p><p>${esc(it.overview || 'Popis chybí.')}</p>
+    <p class="sub">${esc((it.provs || []).join(', '))}</p>${it.credit ? `<p class="sub small">${esc(it.credit)}</p>` : ''}`;
   openSheet('info');
 }
 
 // ---------- žánry ----------
 function renderGenres() {
-  const list = GENRES.filter(x => kind !== 'tv' || x[3] !== null);
+  const list = GENRES.filter(x => DEMO ? x[0] === 'all' || CLIPS.some(c => c.g.includes(x[0])) : kind !== 'tv' || x[3] !== null);
   if (!list.some(x => x[0] === genre)) { genre = 'all'; ls.set('genre', genre); }
   $('#genres').innerHTML = list.map(x => `<button class="chip${x[0] === genre ? ' on' : ''}" data-g="${x[0]}">${x[1]}</button>`).join('');
   paintGenre();
@@ -655,9 +659,9 @@ $('#genres').addEventListener('click', e => {
   const b = e.target.closest('.chip'); if (!b || b.dataset.g === genre) return;
   genre = b.dataset.g; ls.set('genre', genre);
   $('#genres').querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b));
-  paintGenre(); $('#sheet').hidden = true; resetFeed();
+  paintGenre(); closeSheet(); resetFeed();
 });
-function paintGenre() { $('#genre-btn span').textContent = genre === 'all' ? 'Žánr' : GENRES.find(x => x[0] === genre)[1].split(' ')[0]; $('#genre-btn').classList.toggle('on', genre !== 'all'); }
+function paintGenre() { $('#genre-btn span').textContent = genre === 'all' ? 'Vše' : GENRES.find(x => x[0] === genre)[1].split(' ')[0]; $('#genre-btn').classList.toggle('on', genre !== 'all'); }
 
 // ---------- stránky ----------
 let current = 'feed';
@@ -678,9 +682,9 @@ function show(v) {
 }
 
 function itemRow(it, extra, acts) {
-  const img = it.poster ? `<img alt="" src="${IMG}w185${esc(it.poster)}">` : '<img alt="">';
+  const img = it.pic || it.poster ? `<img alt="" src="${it.pic ? esc(it.pic) : IMG + 'w185' + esc(it.poster)}">` : '<div class="noimg"></div>';
   return `<div class="item" data-key="${esc(it.key)}">${img}<div>
-    <div class="t">${esc(it.title)}</div><div class="m">${esc(metaLine(it))}</div>
+    <div class="t">${rating(it)}${esc(it.title)}</div><div class="m">${esc(metaLine(it))}</div>
     <div class="m">${esc((it.provs || []).join(', '))}</div>${extra || ''}</div>
     <div class="acts">${it.yt ? `<a href="https://www.youtube.com/watch?v=${esc(it.yt)}" target="_blank" rel="noopener">Trailer</a>` : ''}${acts || ''}</div></div>`;
 }
@@ -813,6 +817,13 @@ async function start() {
     return fatal('Appka ještě nemá klíče. Doplň je do souboru config.js podle návodu.');
   }
 
+  document.body.classList.toggle('ukazka', DEMO);
+  $('#demo-on').hidden = DEMO; $('#demo-off').hidden = !DEMO;
+  if (DEMO) {
+    CLIPS = await (await fetch('ukazka/klipy.json')).json();
+    me.name ||= 'Honza'; pair = 'UKAZKA'; markShown = () => {};
+  }
+
   if (!me.name) {
     const ob = $('#onboard'); ob.hidden = false;
     let joinCode = urlPair;
@@ -836,7 +847,7 @@ async function start() {
   } else if (urlPair) pair = urlPair;
   if (!pair) pair = rid(6);
   ls.set('pair', pair);
-  if (urlPair) history.replaceState(null, '', location.pathname + (DEMO ? '?demo' : ''));
+  if (urlPair) history.replaceState(null, '', location.pathname + (DEMO ? '?ukazka' : ''));
 
   try { store = await makeStore(); } catch (e) { return fatal('Nepodařilo se připojit k databázi. Zkontroluj nastavení Firebase v config.js.'); }
   await store.join(pair, me.id, me.name).catch(err);
