@@ -155,7 +155,7 @@ async function fetchBatch() {
   const newest = mv ? 'primary_release_date.desc' : 'first_air_date.desc';
   const sort = fame === 'hits' ? 'popularity.desc' : ['popularity.desc', 'popularity.desc', 'vote_average.desc', newest][Math.floor(Math.random() * 4)];
   const f = {
-    less: { 'vote_count.gte': mv ? 60 : 20, 'vote_count.lte': mv ? 2500 : 800, 'vote_average.gte': mv ? 6.2 : 6.5 },
+    less: { 'vote_count.gte': mv ? 60 : 20, 'vote_count.lte': mv ? 1000 : 400, 'vote_average.gte': mv ? 6.2 : 6.5 },
     mix: { 'vote_count.gte': mv ? 80 : 30, 'vote_average.gte': 6 },
     hits: { 'vote_count.gte': mv ? 4000 : 1500 }
   }[fame] || {};
