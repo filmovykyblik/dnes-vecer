@@ -22,10 +22,21 @@ const SERVICES = [
   [119, 'Prime Video'], [350, 'Apple TV'], [381, 'Canal+'], [283, 'Crunchyroll'], [11, 'MUBI']
 ];
 
+// Žánry: [klíč, název, žánr filmů, žánr seriálů]
+const GENRES = [
+  ['all', 'Vše', '', ''], ['komedie', 'Komedie', '35', '35'], ['thriller', 'Thriller', '53', '9648'],
+  ['krimi', 'Krimi', '80', '80'], ['drama', 'Drama', '18', '18'], ['romantika', 'Romantické', '10749', null],
+  ['akce', 'Akční', '28', '10759'], ['horor', 'Horor', '27', null], ['scifi', 'Sci-fi a fantasy', '878|14', '10765'],
+  ['rodina', 'Rodinné', '10751', '10751'], ['anime', 'Animované', '16', '16'], ['dokument', 'Dokumenty', '99', '99'],
+  ['historie', 'Historické', '36', null]
+];
+
 // ---------- stav ----------
 let me = ls.get('me', null) || { id: rid(10), name: '' };
 let pair = ls.get('pair', '');
 let kind = ls.get('kind', 'all');
+let genre = ls.get('genre', 'all');
+let fame = ls.get('fame', 'less');         // less = méně známé, mix, hits
 let provs = ls.get('provs', []);           // [{id, name}]
 let shown = ls.get('shown', []);           // klíče už zobrazených ukázek
 let taste = ls.get('taste', {});           // "movie:28" -> skóre
@@ -114,6 +125,7 @@ async function detail(type, id) {
     backdrop: d.backdrop_path || '',
     poster: d.poster_path || '',
     yt: vids[0].key,
+    vl: vids[0].iso_639_1 || '',
     provs: provNames(pr)
   };
 }
@@ -135,24 +147,41 @@ async function fetchBatch() {
       genres: g.split(', '), gids: [], overview, backdrop: '', poster: '', yt: '', provs: ['Netflix']
     }));
   }
-  const type = kind === 'all' ? (Math.random() < .65 ? 'movie' : 'tv') : kind;
-  const g = pickGenre(type);
-  const pk = type + '|' + g;
-  const page = pages[pk] || 1;
-  pages[pk] = page >= 40 ? 1 : page + 1;
+  const G = GENRES.find(x => x[0] === genre) || GENRES[0];
+  const canTv = G[3] !== null;
+  const type = !canTv || kind === 'movie' ? 'movie' : kind === 'tv' ? 'tv' : (Math.random() < .75 ? 'movie' : 'tv');
+  const g = genre === 'all' ? pickGenre(type) : (type === 'movie' ? G[2] : G[3]);
+  const mv = type === 'movie';
+  const newest = mv ? 'primary_release_date.desc' : 'first_air_date.desc';
+  const sort = fame === 'hits' ? 'popularity.desc' : ['popularity.desc', 'popularity.desc', 'vote_average.desc', newest][Math.floor(Math.random() * 4)];
+  const f = {
+    less: { 'vote_count.gte': mv ? 60 : 20, 'vote_count.lte': mv ? 2500 : 800, 'vote_average.gte': mv ? 6.2 : 6.5 },
+    mix: { 'vote_count.gte': mv ? 80 : 30, 'vote_average.gte': 6 },
+    hits: { 'vote_count.gte': mv ? 4000 : 1500 }
+  }[fame] || {};
+  if (sort === 'vote_average.desc') f['vote_count.gte'] = mv ? 250 : 80;
+  const pg = pages[[type, g, sort].join('/')] ||= { total: 3, used: new Set() };
+  const free = [];
+  for (let i = 1; i <= Math.min(pg.total, 60); i++) if (!pg.used.has(i)) free.push(i);
+  if (!free.length) return [];
+  const page = free[Math.floor(Math.random() * Math.min(free.length, 8))];
+  pg.used.add(page);
   const d = await T('/discover/' + type, {
-    watch_region: 'CZ', sort_by: 'popularity.desc', page,
-    'vote_count.gte': type === 'movie' ? 80 : 40,
+    ...f, watch_region: 'CZ', sort_by: sort, page,
     with_genres: g,
     with_watch_monetization_types: 'flatrate',
     with_watch_providers: provs.map(p => p.id).join('|')
   });
-  const fresh = (d.results || []).filter(r => {
-    const k = `${type}_${r.id}`;
-    return !shownSet.has(k) && !inFeed.has(k) && !myVote(k);
+  pg.total = d.total_pages || 0;
+  const fresh = (d.results || []).filter(x => {
+    const k = `${type}_${x.id}`;
+    const title = x.title || x.name || '';
+    return x.overview && !/[^\u0000-\u024F\u2000-\u206F]/.test(title) && !shownSet.has(k) && !inFeed.has(k) && !myVote(k);
   });
-  const items = await Promise.all(fresh.map(r => detail(type, r.id).catch(() => null)));
-  return items.filter(Boolean);
+  const items = (await Promise.all(fresh.map(x => detail(type, x.id).catch(() => null)))).filter(Boolean);
+  // české trailery dopředu, ostatní dostanou české titulky
+  const cs = items.filter(i => i.vl === 'cs'), other = items.filter(i => i.vl !== 'cs');
+  return cs.length >= 3 ? [...cs, ...other.slice(0, 2)] : [...cs, ...other.slice(0, 6)];
 }
 
 // ---------- hlasy a shody ----------
@@ -240,13 +269,13 @@ function addSlide(it, atIndex) {
   el.className = 'slide';
   const bd = it.backdrop ? `${IMG}w780${esc(it.backdrop)}` : '';
   el.innerHTML = `${bd ? `<img class="bg" alt="" src="${bd}">` : ''}
-    <div class="vid">${bd ? `<img alt="" src="${bd}">` : ''}<div class="yt"></div>
+    <div class="vid">${bd ? `<img alt="" src="${bd}">` : ''}
       <button class="tap" aria-label="Pozastavit nebo pustit ukázku"></button><div class="bar"><i></i></div></div>
-    <div class="hint" hidden></div>
     <div class="info">
+      <div class="hint" hidden></div>
       <h2>${esc(it.title)}</h2>
       <div class="meta">${esc(metaLine(it))}</div>
-      <div class="tags">${(it.provs || []).map(p => `<span class="p">${esc(p)}</span>`).join('')}</div>
+      <div class="tags">${it.yt ? `<span class="cc">${it.vl === 'cs' ? 'Český trailer' : 'České titulky'}</span>` : ''}${(it.provs || []).map(p => `<span class="p">${esc(p)}</span>`).join('')}</div>
       <p class="ov">${esc(it.overview)}</p>
     </div>
     <div class="rail">
@@ -259,6 +288,7 @@ function addSlide(it, atIndex) {
   if (ref) { slides.splice(atIndex, 0, s); feed.insertBefore(el, ref.el); }
   else { slides.push(s); feed.appendChild(el); }
   feed.querySelector('.empty')?.remove();
+  placeStage();
   io.observe(el);
   paintSlide(s);
 }
@@ -291,37 +321,48 @@ function queuePartnerPicks() {
   picks.slice(0, 3).forEach((e, i) => addSlide(e.item, Math.min(idx + i * 2, slides.length)));
 }
 
+let epoch = 0;
 async function more() {
   if (loading) return;
   loading = true;
+  const ep = epoch;
+  let n = 0;
   try {
-    let items = [];
-    for (let i = 0; i < 4 && items.length < 3; i++) items = items.concat(await fetchBatch());
-    items.forEach(it => addSlide(it));
-    if (!items.length && !slides.length) {
-      feed.innerHTML = '<div class="empty">Nic dalšího jsem nenašel. Zkus v Lidi a nastavení vybrat víc služeb.</div>';
+    for (let i = 0; i < 7 && n < 5; i++) {
+      const items = await fetchBatch();
+      if (ep !== epoch) return;
+      items.forEach(it => addSlide(it));
+      n += items.length;
+    }
+    if (!slides.length) {
+      feed.querySelector('.empty')?.remove();
+      feed.insertAdjacentHTML('beforeend', '<div class="empty">Tady už nic nového nemám. Zkus jiný žánr, nebo v Lidi přidej služby.</div>');
     }
   } catch (e) {
-    err(e);
+    if (ep === epoch) err(e);
   } finally {
-    loading = false;
+    if (ep === epoch) loading = false;
   }
-  if (slides.length - activeIndex() < 4 && emptyTries++ < 3) more();
-  else emptyTries = 0;
 }
 
 function resetFeed() {
+  epoch++; loading = false;
   deactivate();
-  slides.forEach(s => io.unobserve(s.el));
-  slides.length = 0; inFeed.clear(); feed.innerHTML = '';
+  slides.forEach(s => { io.unobserve(s.el); s.el.remove(); });
+  slides.length = 0; inFeed.clear();
+  feed.querySelector('.empty')?.remove();
+  feed.scrollTop = 0;
   for (const k in pages) delete pages[k];
   more();
 }
 
 // ---------- přehrávač ----------
+// Jeden přehrávač pro celý feed. Telefon mu tak po prvním ťuknutí nechá zvuk i u dalších ukázek.
 const ytReady = new Promise(r => { const t = setInterval(() => { if (window.YT && YT.Player) { clearInterval(t); r(); } }, 100); });
-let active = null;
+const stage = $('#stage'), cover = $('#cover'), nudge = $('#nudge');
+let active = null, player = null, ready = false;
 const activeIndex = () => Math.max(0, slides.findIndex(s => s === active?.s));
+const pstate = () => { try { return ready ? player.getPlayerState() : -1; } catch { return -1; } };
 
 const io = new IntersectionObserver(es => {
   for (const e of es) if (e.isIntersecting && e.intersectionRatio > .6) {
@@ -330,52 +371,113 @@ const io = new IntersectionObserver(es => {
   }
 }, { root: feed, threshold: [.6] });
 
+function placeStage() {
+  if (active) stage.style.top = active.s.el.offsetTop + active.s.el.querySelector('.vid').offsetTop + 'px';
+}
+addEventListener('resize', placeStage);
+
 async function activate(s) {
   if (active?.s === s) return;
   deactivate();
-  const a = active = { s, player: null, timer: 0, full: false };
+  const a = active = { s, full: false, cc: 0, played: 0, since: Date.now(), tries: 0 };
   markShown(s.it.key);
-  if (slides.length - slides.indexOf(s) < 5) more();
-  if (!s.it.yt || current !== 'feed') return;
+  if (slides.length - slides.indexOf(s) < 6) more();
+  if (!s.it.yt) return;
+  cover.style.backgroundImage = s.it.backdrop ? `url(${IMG}w780${s.it.backdrop})` : '';
+  cover.classList.remove('off');
+  stage.hidden = false;
+  placeStage();
   await ytReady;
   if (active !== a) return;
-  const div = document.createElement('div');
-  s.el.querySelector('.yt').replaceChildren(div);
-  a.player = new YT.Player(div, {
-    videoId: s.it.yt, host: 'https://www.youtube-nocookie.com',
-    playerVars: { autoplay: 1, mute: 1, playsinline: 1, controls: 0, rel: 0, modestbranding: 1, iv_load_policy: 3, fs: 0, disablekb: 1, start: 2 },
+  if (ready) { player.loadVideoById({ videoId: s.it.yt, startSeconds: 2 }); return; }
+  if (player) return;            // ještě se připravuje, onReady si vezme aktuální ukázku
+  player = new YT.Player('ytp', {
+    videoId: s.it.yt, width: '100%', height: '100%',
+    playerVars: { autoplay: 1, mute: 1, playsinline: 1, controls: 0, rel: 0, iv_load_policy: 3, fs: 0, disablekb: 1, start: 2, hl: 'cs', cc_lang_pref: 'cs' },
     events: {
-      onReady: e => { if (active !== a) return; if (!muted) e.target.unMute(); e.target.playVideo(); a.timer = setInterval(() => tick(a), 400); },
-      onStateChange: e => { if (e.data === YT.PlayerState.ENDED && active === a) ended(a); },
-      onError: () => { if (active === a) next(s); }
+      onReady: () => {
+        ready = true;
+        const it = active?.s.it;
+        if (!it?.yt) return;
+        if (it.yt !== s.it.yt) player.loadVideoById({ videoId: it.yt, startSeconds: 2 });
+        else { player.mute(); player.playVideo(); }
+      },
+      onStateChange: e => {
+        if (!active) return;
+        if (e.data === 1) {
+          active.played ||= Date.now();
+          cover.classList.add('off'); setNudge(false);
+          if (current !== 'feed') player.pauseVideo();
+        }
+        if (e.data === 0 && active.played && !active.s.el.querySelector('.end')) ended(active);
+      },
+      onError: () => { if (active) next(active.s); }
     }
   });
 }
 
 function deactivate() {
   if (!active) return;
-  clearInterval(active.timer);
-  try { active.player?.destroy(); } catch {}
   const el = active.s.el;
-  el.querySelector('.yt').replaceChildren();
   el.querySelector('.end')?.remove();
   el.querySelector('.bar i').style.width = '0';
+  try { if (ready) player.pauseVideo(); } catch {}
+  stage.hidden = true; setNudge(false);
   active = null;
 }
 
-function tick(a) {
-  const p = a.player;
-  if (!p?.getDuration) return;
-  const d = p.getDuration(), t = p.getCurrentTime();
-  if (!d) return;
+// když telefon automatické spuštění nepustí, nechá projít ťuknutí přímo do videa
+function setNudge(on) { nudge.hidden = !on; stage.classList.toggle('direct', on); }
+
+function setMuted(m) {
+  muted = m;
+  $('#sound').classList.toggle('off', !m);
+  try { if (m) player.mute(); else { player.unMute(); player.setVolume(100); } } catch {}
+}
+
+setInterval(() => {
+  const a = active;
+  if (!a || !ready || current !== 'feed' || document.hidden || !a.s.it.yt) return;
+  const st = pstate();
+  if (st !== 1 && !a.played && !a.paused) {
+    const wait = Date.now() - a.since;
+    if (wait > 2500 && a.tries === 0) { a.tries = 1; setMuted(true); player.playVideo(); }
+    else if (wait > 5500 && a.tries === 1) { a.tries = 2; setNudge(true); }
+    return;
+  }
+  const d = player.getDuration?.() || 0, t = player.getCurrentTime?.() || 0;
+  if (!d || !a.played) return;
   a.s.el.querySelector('.bar i').style.width = Math.min(100, t / d * 100) + '%';
+  captions(a);
   if (!a.full && t / d > .85) {
     a.full = true;
     bumpTaste(a.s.it, 2);
     const v = votes[vid(a.s.it.key)];
     store.vote(pair, vid(a.s.it.key), { uid: me.id, key: a.s.it.key, item: a.s.it, full: true, ...(v?.vote ? { vote: v.vote } : {}) }).catch(err);
   }
+}, 400);
+
+// České titulky: u českých trailerů vypnout, u cizích zapnout českou stopu nebo překlad
+function captions(a) {
+  const ms = Date.now() - a.played;
+  if (a.cc >= 3 || ms < [300, 1500, 4000][a.cc]) return;
+  a.cc++;
+  try {
+    if (a.s.it.vl === 'cs') { player.setOption('captions', 'track', {}); return; }
+    if (a.cc === 1) { player.loadModule('captions'); return; }
+    const list = player.getOption('captions', 'tracklist') || [];
+    const isL = (x, l) => (x.languageCode || '').startsWith(l);
+    const now = player.getOption('captions', 'track');
+    const tr = list.find(x => isL(x, 'cs')) || list.find(x => isL(x, 'en')) || list[0] || (now?.languageCode ? now : null);
+    if (!tr) return;
+    player.setOption('captions', 'track', isL(tr, 'cs') ? tr : { ...tr, translationLanguage: { languageCode: 'cs', languageName: 'Čeština' } });
+  } catch {}
 }
+
+// první dotyk kdekoli pomůže telefonu video rozjet, návrat do appky taky
+const kick = () => { if (ready && active?.s.it.yt && current === 'feed' && !active.paused && ![0, 1, 3].includes(pstate())) player.playVideo(); };
+document.addEventListener('touchend', kick, { passive: true });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(kick, 300); });
 
 function ended(a) {
   const s = a.s, liked = myVote(s.it.key) === 'like';
@@ -409,21 +511,34 @@ feed.addEventListener('click', e => {
   } else if (b.classList.contains('seen')) { vote(s.it, 'seen'); next(s); }
   else if (b.classList.contains('nope')) { vote(s.it, 'nope'); next(s); }
   else if (b.classList.contains('e-next')) next(s);
-  else if (b.classList.contains('e-again')) { el.querySelector('.end')?.remove(); active?.player?.seekTo(0); active?.player?.playVideo(); }
+  else if (b.classList.contains('e-again')) { el.querySelector('.end')?.remove(); player?.seekTo(0); player?.playVideo(); }
   else if (b.classList.contains('tap')) {
-    const p = active?.s === s ? active.player : null;
-    if (!p) return;
+    if (active?.s !== s || !ready) return;
     if (muted) { unmute(); return; }
-    p.getPlayerState() === YT.PlayerState.PLAYING ? p.pauseVideo() : p.playVideo();
+    if (pstate() === 1) { active.paused = true; player.pauseVideo(); }
+    else { active.paused = false; player.playVideo(); }
   } else if (b.classList.contains('ov')) b.classList.toggle('open');
 });
 
 function unmute() {
-  muted = false;
-  try { active?.player?.unMute(); active?.player?.setVolume(100); active?.player?.playVideo(); } catch {}
-  $('#sound').classList.add('off');
+  setMuted(false);
+  if (active) active.paused = false;
+  try { player?.playVideo(); } catch {}
 }
 $('#sound').addEventListener('click', unmute);
+
+// ---------- žánry ----------
+function renderGenres() {
+  const list = GENRES.filter(x => kind !== 'tv' || x[3] !== null);
+  if (!list.some(x => x[0] === genre)) { genre = 'all'; ls.set('genre', genre); }
+  $('#genres').innerHTML = list.map(x => `<button class="chip${x[0] === genre ? ' on' : ''}" data-g="${x[0]}">${x[1]}</button>`).join('');
+}
+$('#genres').addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (!b || b.dataset.g === genre) return;
+  genre = b.dataset.g; ls.set('genre', genre);
+  $('#genres').querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b));
+  resetFeed();
+});
 
 // ---------- stránky ----------
 let current = 'feed';
@@ -437,8 +552,7 @@ function show(v) {
   current = v;
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
   document.querySelectorAll('.view').forEach(x => x.classList.toggle('on', x.id === 'v-' + v));
-  if (v === 'feed') { const s = active?.s; active = null; if (s) activate(s); else more(); }
-  else { const s = active?.s; deactivate(); if (s) active = { s, player: null, timer: 0 }; }
+  if (ready) { if (v !== 'feed') player.pauseVideo(); else if (active?.s.it.yt && !active.paused && !active.s.el.querySelector('.end')) player.playVideo(); }
   if (v === 'tonight') renderTonight();
   if (v === 'list') renderList();
   if (v === 'people') renderPeople();
@@ -504,6 +618,7 @@ $('#mylist').addEventListener('click', e => {
 function renderPeople() {
   $('#members').innerHTML = memberIds().map(u => `<span>${esc(nameOf(u))}${u === me.id ? ' (ty)' : ''}</span>`).join('');
   $('#code').textContent = pair;
+  $('#fame').querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.f === fame));
   $('#rename-in').value = me.name;
   $('#kinds').querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.k === kind));
   const sel = new Set(provs.map(p => p.id));
@@ -514,11 +629,16 @@ $('#kinds').addEventListener('click', e => {
   kind = b.dataset.k;
   $('#kinds').querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b));
 });
+$('#fame').addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  fame = b.dataset.f;
+  $('#fame').querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b));
+});
 $('#provs').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) b.classList.toggle('on'); });
 $('#apply').addEventListener('click', () => {
   provs = [...$('#provs').querySelectorAll('.chip.on')].map(c => ({ id: +c.dataset.id, name: c.dataset.n }));
-  ls.set('provs', provs); ls.set('kind', kind);
-  show('feed'); resetFeed();
+  ls.set('provs', provs); ls.set('kind', kind); ls.set('fame', fame);
+  renderGenres(); show('feed'); resetFeed();
 });
 $('#rename').addEventListener('submit', e => {
   e.preventDefault();
@@ -597,6 +717,7 @@ async function start() {
   await store.join(pair, me.id, me.name).catch(err);
   store.onPair(pair, d => { members = d.members || {}; if (current === 'people') renderPeople(); afterVotes(); });
   store.onVotes(pair, onVotes);
+  renderGenres();
   more();
 }
 start();

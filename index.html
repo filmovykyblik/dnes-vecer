@@ -14,13 +14,15 @@
 <link rel="icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <div id="app">
   <main id="views">
     <section id="v-feed" class="view on">
-      <div id="feed" aria-live="polite"></div>
+      <div id="genres" aria-label="Žánr"></div>
+      <div id="feed"><div id="stage" hidden><div id="ytp"></div><div id="cover"></div></div></div>
+      <div id="nudge" hidden>Ťukni na video, ať se rozjede</div>
       <button id="sound" class="sound" aria-label="Zapnout zvuk">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4z"/><path id="snd-x" d="M22 9l-6 6M16 9l6 6"/></svg>
         <span>Zapnout zvuk</span>
@@ -77,6 +79,12 @@
           <button data-k="movie" class="chip">Jen filmy</button>
           <button data-k="tv" class="chip">Jen seriály</button>
         </div>
+        <h2>Jak známé tituly</h2>
+        <div class="chips" id="fame">
+          <button data-f="less" class="chip">Méně známé</button>
+          <button data-f="mix" class="chip">Mix</button>
+          <button data-f="hits" class="chip">Velké hity</button>
+        </div>
         <h2>Naše služby</h2>
         <p class="sub small">Vyber, co máte předplacené. Když nevybereš nic, ukážu všechno.</p>
         <div class="chips" id="provs"></div>
@@ -116,6 +124,6 @@
   <div id="err" class="overlay" hidden><div class="ob"><div class="logo">Ještě chvilku</div><p id="err-msg"></p></div></div>
 </div>
 <script src="https://www.youtube.com/iframe_api"></script>
-<script type="module" src="app.js?v=2"></script>
+<script type="module" src="app.js?v=3"></script>
 </body>
 </html>
