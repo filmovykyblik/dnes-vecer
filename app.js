@@ -16,6 +16,12 @@ const ICON = {
   x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>'
 };
 
+// Služby nabízené v Česku (čísla jsou z TMDB)
+const SERVICES = [
+  [8, 'Netflix'], [1899, 'HBO Max'], [337, 'Disney+'], [1773, 'SkyShowtime'], [2536, 'Oneplay'], [1928, 'Prima+'],
+  [119, 'Prime Video'], [350, 'Apple TV'], [381, 'Canal+'], [283, 'Crunchyroll'], [11, 'MUBI']
+];
+
 // ---------- stav ----------
 let me = ls.get('me', null) || { id: rid(10), name: '' };
 let pair = ls.get('pair', '');
@@ -84,6 +90,12 @@ function pickGenre(type) {
   return top[Math.floor(Math.random() * top.length)][0].split(':')[1];
 }
 
+function provNames(pr) {
+  const ids = new Set(pr.map(p => p.provider_id));
+  const known = SERVICES.filter(([id]) => ids.has(id)).map(([, n]) => n);
+  return (known.length ? known : pr.map(p => p.provider_name)).slice(0, 4);
+}
+
 async function detail(type, id) {
   const d = await T(`/${type}/${id}`, { append_to_response: 'videos,watch/providers', include_video_language: 'cs,en,null' });
   const score = v => (v.iso_639_1 === 'cs' ? 4 : 0) + (v.type === 'Trailer' ? 2 : 0) + (v.official ? 1 : 0);
@@ -102,7 +114,7 @@ async function detail(type, id) {
     backdrop: d.backdrop_path || '',
     poster: d.poster_path || '',
     yt: vids[0].key,
-    provs: pr.slice(0, 3).map(p => p.provider_name)
+    provs: provNames(pr)
   };
 }
 
@@ -489,23 +501,13 @@ $('#mylist').addEventListener('click', e => {
   if (it) vote(it, 'nope');
 });
 
-let provList = null;
-async function renderPeople() {
+function renderPeople() {
   $('#members').innerHTML = memberIds().map(u => `<span>${esc(nameOf(u))}${u === me.id ? ' (ty)' : ''}</span>`).join('');
   $('#code').textContent = pair;
   $('#rename-in').value = me.name;
   $('#kinds').querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.k === kind));
-  if (!provList) {
-    try {
-      if (DEMO) provList = [{ provider_id: 8, provider_name: 'Netflix' }, { provider_id: 1899, provider_name: 'HBO Max' }];
-      else {
-        const d = await T('/watch/providers/movie', { watch_region: 'CZ' });
-        provList = (d.results || []).sort((a, b) => (a.display_priorities?.CZ ?? a.display_priority) - (b.display_priorities?.CZ ?? b.display_priority)).slice(0, 18);
-      }
-    } catch (e) { provList = []; err(e); }
-  }
   const sel = new Set(provs.map(p => p.id));
-  $('#provs').innerHTML = provList.map(p => `<button class="chip${sel.has(p.provider_id) ? ' on' : ''}" data-id="${p.provider_id}" data-n="${esc(p.provider_name)}">${esc(p.provider_name)}</button>`).join('');
+  $('#provs').innerHTML = SERVICES.map(([id, n]) => `<button class="chip${sel.has(id) ? ' on' : ''}" data-id="${id}" data-n="${esc(n)}">${esc(n)}</button>`).join('');
 }
 $('#kinds').addEventListener('click', e => {
   const b = e.target.closest('.chip'); if (!b) return;
