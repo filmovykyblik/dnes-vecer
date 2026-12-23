@@ -1,0 +1,13 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /pairs/{code} {
+      allow get, create, update: if code.size() == 6;
+      match /votes/{vote} {
+        allow read: if code.size() == 6;
+        allow create, update: if code.size() == 6
+          && request.resource.data.size() < 40;
+      }
+    }
+  }
+}

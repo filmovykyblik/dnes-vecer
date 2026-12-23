@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dnes večer</title>
+<meta name="theme-color" content="#0E0F1A">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Dnes večer">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <main id="views">
+    <section id="v-feed" class="view on">
+      <div id="feed" aria-live="polite"></div>
+      <button id="sound" class="sound" aria-label="Zapnout zvuk">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4z"/><path id="snd-x" d="M22 9l-6 6M16 9l6 6"/></svg>
+        <span>Zapnout zvuk</span>
+      </button>
+    </section>
+
+    <section id="v-tonight" class="view page">
+      <h1>Dnes večer</h1>
+      <p class="sub" id="tonight-sub">Filmy, které chcete vidět všichni.</p>
+      <div class="chips" id="time-chips">
+        <button data-t="0" class="chip on">Neřešíme čas</button>
+        <button data-t="100" class="chip">Do 100 min</button>
+        <button data-t="130" class="chip">Do 2 h</button>
+      </div>
+      <button id="pick" class="btn">Nemůžeme se shodnout: rozhodni za nás</button>
+      <div id="matches" class="list"></div>
+      <h2 id="almost-h" hidden>Skoro shoda</h2>
+      <div id="almost" class="list"></div>
+    </section>
+
+    <section id="v-list" class="view page">
+      <h1>Můj list</h1>
+      <p class="sub">Všechno se srdíčkem.</p>
+      <div id="mylist" class="list"></div>
+    </section>
+
+    <section id="v-people" class="view page">
+      <h1>Lidi a nastavení</h1>
+      <div class="card">
+        <h2>Váš pár nebo skupina</h2>
+        <div id="members" class="members"></div>
+        <p class="sub">Kód: <b id="code"></b></p>
+        <button id="copy" class="btn">Zkopírovat pozvánku</button>
+        <p class="sub small" id="copy-ok" hidden>Odkaz zkopírován. Pošli ho partnerovi.</p>
+        <details>
+          <summary>Připojit se k jinému kódu</summary>
+          <form id="join2" class="row">
+            <input id="join2-code" maxlength="6" placeholder="Kód" autocomplete="off" aria-label="Kód skupiny">
+            <button class="btn small">Připojit</button>
+          </form>
+        </details>
+      </div>
+      <div class="card">
+        <h2>Tvoje jméno</h2>
+        <form id="rename" class="row">
+          <input id="rename-in" maxlength="20" aria-label="Jméno">
+          <button class="btn small">Uložit</button>
+        </form>
+      </div>
+      <div class="card">
+        <h2>Co ukazovat</h2>
+        <div class="chips" id="kinds">
+          <button data-k="all" class="chip">Filmy i seriály</button>
+          <button data-k="movie" class="chip">Jen filmy</button>
+          <button data-k="tv" class="chip">Jen seriály</button>
+        </div>
+        <h2>Naše služby</h2>
+        <p class="sub small">Vyber, co máte předplacené. Když nevybereš nic, ukážu všechno.</p>
+        <div class="chips" id="provs"></div>
+        <button id="apply" class="btn">Použít a načíst nový feed</button>
+      </div>
+    </section>
+  </main>
+
+  <nav id="nav">
+    <button data-v="feed" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4 20 12 7 20z" fill="currentColor"/></svg>Ukázky</button>
+    <button data-v="tonight"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14A8 8 0 1 1 10 4a6 6 0 0 0 10 10z" fill="none" stroke="currentColor" stroke-width="2"/></svg>Dnes večer<b id="badge" hidden></b></button>
+    <button data-v="list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>Můj list</button>
+    <button data-v="people"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 21c1-5 15-5 16 0" fill="none" stroke="currentColor" stroke-width="2"/></svg>Lidi</button>
+  </nav>
+
+  <div id="toast" role="status" hidden></div>
+
+  <div id="onboard" class="overlay" hidden>
+    <div class="ob">
+      <div class="logo">Dnes večer</div>
+      <p>Swipuj ukázky filmů a seriálů. Co se líbí vám oběma, najdete večer pohromadě.</p>
+      <form id="ob-form">
+        <label for="ob-name">Jak ti říkají?</label>
+        <input id="ob-name" maxlength="20" required autocomplete="given-name">
+        <div id="ob-join-box" hidden>
+          <p class="sub">Připojíš se ke skupině <b id="ob-code"></b>.</p>
+        </div>
+        <button class="btn">Začít</button>
+      </form>
+      <p class="sub small" id="ob-or">Máš od partnera kód? <a href="#" id="ob-have">Zadat kód</a></p>
+      <form id="ob-code-form" class="row" hidden>
+        <input id="ob-code-in" maxlength="6" placeholder="Kód" autocomplete="off" aria-label="Kód skupiny">
+      </form>
+    </div>
+  </div>
+
+  <div id="err" class="overlay" hidden><div class="ob"><div class="logo">Ještě chvilku</div><p id="err-msg"></p></div></div>
+</div>
+<script src="https://www.youtube.com/iframe_api"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
