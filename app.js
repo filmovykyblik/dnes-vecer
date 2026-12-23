@@ -123,12 +123,13 @@ async function pickVideo(list, type) {
   const yt = list.filter(v => v.site === 'YouTube');
   if (fmt === 'v') {
     const c = yt.filter(v => /Trailer|Teaser|Clip/.test(v.type) && (v.published_at || '9') > '2020-09').sort((a, b) => vscore(b) - vscore(a)).slice(0, 24);
+    const hits = [];
     for (let i = 0; i < c.length; i += 6) {
       const part = c.slice(i, i + 6), ok = await Promise.all(part.map(v => portrait(v.key)));
-      const hit = part.find((v, j) => ok[j]);
-      if (hit) return { ...hit, up: true };
+      hits.push(...part.filter((v, j) => ok[j]));
+      if (hits.length >= 3) break;
     }
-    return null;
+    return hits.length ? { ...hits[0], up: true, alts: hits.slice(1, 4).map(v => v.key) } : null;
   }
   const score = v => (v.iso_639_1 === 'cs' ? 4 : 0) + (v.type === 'Trailer' ? 2 : 0) + (v.official ? 1 : 0);
   const best = yt.filter(v => /Trailer|Teaser/.test(v.type)).sort((a, b) => score(b) - score(a))[0];
@@ -151,7 +152,7 @@ async function detail(type, id) {
     overview: d.overview || '',
     backdrop: d.backdrop_path || '',
     poster: d.poster_path || '',
-    yt: v.key, up: !!v.up, vl: v.iso_639_1 || '',
+    yt: v.key, alts: v.alts || [], up: !!v.up, vl: v.iso_639_1 || '',
     provs: provNames(pr)
   };
 }
@@ -435,7 +436,7 @@ async function load(p, s) {
   await ytReady;
   p.player = new YT.Player('yt' + p.n, {
     videoId: p.s?.it.yt || it.yt, width: '100%', height: '100%',
-    playerVars: { autoplay: 1, mute: 1, playsinline: 1, controls: 0, rel: 0, iv_load_policy: 3, fs: 0, disablekb: 1, start: from, hl: 'cs', cc_lang_pref: 'cs' },
+    playerVars: { autoplay: 1, mute: 1, playsinline: 1, controls: 0, rel: 0, iv_load_policy: 3, fs: 0, disablekb: 1, start: from, hl: 'cs', cc_lang_pref: 'cs', cc_load_policy: 1 },
     events: {
       onReady: () => {
         p.ready = true;
@@ -556,18 +557,27 @@ setInterval(() => {
 // České titulky: u českých ukázek vypnout, u cizích zapnout českou stopu nebo překlad
 function captions(p) {
   if (!p.s || !p.ready || !p.t0) return;
-  if (p.cc >= 4 || Date.now() - p.t0 < [100, 900, 2200, 4500][p.cc]) return;
+  const it = p.s.it;
+  if (p.cc >= 5 || Date.now() - p.t0 < [400, 1000, 1800, 3000, 5000][p.cc]) return;
   p.cc++;
+  let tr = null;
   safe(() => {
     const y = p.player;
-    if (p.s.it.vl === 'cs') { y.setOption('captions', 'track', {}); return; }
-    if (p.cc === 1) { y.loadModule('captions'); return; }
+    if (it.vl === 'cs') { y.setOption('captions', 'track', {}); return; }
     const list = y.getOption('captions', 'tracklist') || [];
     const isL = (x, l) => (x.languageCode || '').startsWith(l);
     const now = y.getOption('captions', 'track');
-    const tr = list.find(x => isL(x, 'cs')) || list.find(x => isL(x, 'en')) || list[0] || (now?.languageCode ? now : null);
+    tr = list.find(x => isL(x, 'cs')) || list.find(x => isL(x, 'en')) || (now?.languageCode ? now : list[0]) || null;
     if (tr) y.setOption('captions', 'track', isL(tr, 'cs') ? tr : { ...tr, translationLanguage: { languageCode: 'cs', languageName: 'Čeština' } });
   });
+  if (tr) p.s.cap = true;
+  // klip bez titulků: dokud se jen načítá dopředu, zkusit jiný klip ke stejnému filmu
+  if (it.vl !== 'cs' && !p.s.cap && p.cc === 4 && p.s !== active?.s && it.up) {
+    p.s.first ||= it.yt;
+    const nextId = it.alts?.shift();
+    if (nextId) { it.yt = nextId; load(p, p.s); }
+    else if (it.yt !== p.s.first) { it.yt = p.s.first; p.s.cap = true; load(p, p.s); }
+  }
 }
 
 // první dotyk kdekoli pomůže telefonu video rozjet, návrat do appky taky
